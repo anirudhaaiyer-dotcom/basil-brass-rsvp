@@ -185,6 +185,7 @@ The IMAP reader uses `BODY.PEEK` and only marks a message read after it has been
 
 - **App:** https://basil-brass-rsvp-smoky.vercel.app (**live email**: invitations, reminders and reports really go out, from the host's Gmail)
 - **Code:** https://github.com/anirudhaaiyer-dotcom/basil-brass-rsvp
+- **Video:** [docs/launch-video.mp4](docs/launch-video.mp4) (20 s)
 
 Open the link, download the template or use your own workbook, upload it, check it, run the practice run and send. Guests get real emails and reply in their own words; the desk reads the replies, chases, seats, and emails the host the final headcount when the window closes. Use your own addresses for guests and host. **Close now** ends the window early. Settings has sample events and the test lab (drop many .xlsx files at once, nothing is sent).
 
