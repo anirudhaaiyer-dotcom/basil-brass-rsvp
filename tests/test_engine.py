@@ -406,6 +406,13 @@ def test_reupload_replaces_draft_but_not_active_event():
     engine.activate(w.conn, eid2, w.mailer, w.now)
     with pytest.raises(engine.RuleError):
         engine.create_draft(w.conn, parsed, "again.xlsx", w.now)
+    # test mode: the earlier run steps aside so the same template can be tried again
+    eid3 = engine.create_draft(w.conn, parsed, "again.xlsx", w.now, reuse_code=True)
+    eid4 = engine.create_draft(w.conn, parsed, "third.xlsx", w.now, reuse_code=True)  # eid3 is a draft: replaced
+    engine.activate(w.conn, eid4, w.mailer, w.now)
+    engine.create_draft(w.conn, parsed, "fourth.xlsx", w.now, reuse_code=True)
+    codes = sorted(r["event_code"] for r in w.conn.execute("SELECT event_code FROM events"))
+    assert codes == ["EV-01", "EV-01-run1", "EV-01-run2"]
 
 
 def test_resend_mailer_payload(monkeypatch):

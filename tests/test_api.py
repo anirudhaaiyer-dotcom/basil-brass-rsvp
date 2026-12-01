@@ -66,8 +66,9 @@ def test_full_flow(client):
     dash = client.get("/api/overview").json()
     assert dash["totals"]["closed"] == 1 and dash["closed"][0]["summary"]["headcount"] == 2
     assert [f["guest_code"] for f in dash["followups"]] == ["G002"]  # silent VIP stays on the host's list
-    # duplicate event id is refused once the event has run
-    assert up(client, make_xlsx([G(1)], ["EV-07", "Offsite", 2, "host@example.com", 15, 45])).status_code == 409
+    # test mode: the same event id can be uploaded again; the run that was sent becomes EV-07-run1
+    assert up(client, make_xlsx([G(1)], ["EV-07", "Offsite", 2, "host@example.com", 15, 45])).status_code == 200
+    assert client.get(f"/api/events/{eid}").json()["event"]["event_code"] == "EV-07-run1"
 
 
 def test_index_served(client):

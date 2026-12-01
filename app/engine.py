@@ -94,10 +94,18 @@ def guests_of(conn, event_id):
 
 
 # ---------------------------------------------------------------- events
-def create_draft(conn, parsed, filename, now, is_demo=False):
+def create_draft(conn, parsed, filename, now, is_demo=False, reuse_code=False):
+    """reuse_code (test mode only): an event_id already sent is renamed EV-01-run1, -run2... so the same
+    template can be uploaded again (a shared demo where every reviewer uploads EV-01)."""
     ev = parsed["event"]
     with tx(conn):
         existing = conn.execute("SELECT id, status FROM events WHERE event_code=?", (ev["event_code"],)).fetchone()
+        if existing and existing["status"] != "DRAFT" and reuse_code:
+            n = conn.execute("SELECT COUNT(*) FROM events WHERE event_code LIKE ?", (ev["event_code"] + "-run%",)).fetchone()[0]
+            old = f'{ev["event_code"]}-run{n + 1}'
+            conn.execute("UPDATE events SET event_code=? WHERE id=?", (old, existing["id"]))
+            audit(conn, existing["id"], None, "renamed", f'{ev["event_code"]} -> {old}: the same event_id was uploaded again', now)
+            existing = None
         if existing and existing["status"] != "DRAFT":
             raise RuleError(f'Event {ev["event_code"]} already exists and is {existing["status"].lower()}. '
                             "Use a new event_id for a new event.")

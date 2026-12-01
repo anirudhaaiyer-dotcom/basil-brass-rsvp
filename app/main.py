@@ -276,7 +276,7 @@ async def upload(file: UploadFile = File(...)):
                                       "host_email": (parsed.get("event") or {}).get("host_email"), "issues": issues(parsed),
                                       "can_mark_up": annotate(data, parsed) is not None})
         try:
-            eid = engine.create_draft(S.conn, parsed, name, now())
+            eid = engine.create_draft(S.conn, parsed, name, now(), reuse_code=not S.mailer.live)
         except engine.RuleError as e:
             raise HTTPException(409, {"errors": [str(e)], "warnings": parsed["warnings"]})
     return {"id": eid, "warnings": parsed["warnings"]}
