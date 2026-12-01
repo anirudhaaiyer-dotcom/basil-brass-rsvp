@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Basil &amp; Brass · RSVP desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/styles.css?v=25">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="app">
+    <aside class="side" aria-label="Main">
+      <a class="brand" href="#/" aria-label="Basil &amp; Brass RSVP desk, today">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="16" fill="#fff"/>
+          <path d="M8.5 21.5h15M10.5 21.5c0-4.3 2.5-7.5 5.5-7.5s5.5 3.2 5.5 7.5M16 14v-2.3M14.3 11.7h3.4" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span><b>Basil &amp; Brass</b><small>RSVP desk · Pune</small></span>
+      </a>
+      <nav class="navlist" id="nav" aria-label="Main"></nav>
+      <div class="side-foot"><a class="mode" id="mode" href="#/settings"></a></div>
+    </aside>
+    <header class="top" id="top"></header>
+    <main id="main" tabindex="-1"><div class="skeleton" aria-hidden="true"></div></main>
+  </div>
+  <header class="phone-top" id="ptop"></header>
+  <nav class="bottom-nav" aria-label="Main" id="bnav"></nav>
+
+  <dialog id="dlg" aria-labelledby="dlg-title">
+    <form method="dialog" class="dlg" id="dlg-form">
+      <div class="dlg-head"><span class="av" id="dlg-av"></span>
+        <div><h2 id="dlg-title">Log a reply</h2><p class="small muted" id="dlg-who"></p></div></div>
+      <div class="seg" role="group" aria-label="How did they answer?" id="dlg-mode"></div>
+
+      <div id="m-answer" class="dlg" style="padding:0">
+        <div class="seg" role="group" aria-label="Their answer" id="dlg-decision">
+          <button type="button" data-d="ATTENDING" aria-pressed="true">Coming</button>
+          <button type="button" data-d="DECLINED" aria-pressed="false">Not coming</button>
+        </div>
+        <div id="party-row" style="display:grid;gap:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <span><b>Party size</b><br><span class="small muted" id="allow-note">The guest plus anyone they bring</span></span>
+            <div class="stepper-n"><button type="button" id="p-minus" aria-label="One fewer">−</button><output id="p-out" aria-live="polite">1</output><button type="button" id="p-plus" aria-label="One more">+</button></div>
+          </div>
+          <label class="check"><input type="checkbox" id="p-more"> <span>They asked to bring more than allowed <span class="small muted">(extra guests only get seats left after every invited guest)</span></span></label>
+        </div>
+        <label class="field" id="diet-row">Dietary requirements <input class="input" id="dlg-diet" placeholder="e.g. Vegetarian, Nut allergy" autocomplete="off" maxlength="200"></label>
+      </div>
+
+      <label class="field" id="m-text">What they said
+        <textarea class="input" id="dlg-text" rows="4" maxlength="10000" placeholder="Their words, e.g. “Yes, coming with my wife. She is vegetarian.”"></textarea></label>
+
+      <label class="field" id="m-source">Where you heard it
+        <select class="select" id="dlg-source" style="height:42px;border-radius:10px"><option value="phone">Phone call</option><option value="whatsapp">WhatsApp</option><option value="in person">In person</option><option value="other">Somewhere else</option></select></label>
+
+      <p class="small muted" id="dlg-note"></p>
+      <div class="row">
+        <button type="button" class="btn" id="dlg-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="dlg-send">Save reply</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js?v=25"></script>
+</body>
+</html>
