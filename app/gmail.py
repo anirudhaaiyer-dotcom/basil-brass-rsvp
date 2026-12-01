@@ -112,15 +112,28 @@ class GmailApiMailer:
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
         _post(f"{API}/messages/send", token=self._access(), body={"raw": raw})
 
+    FETCH_EVERY = 20  # seconds; Gmail's per-user quota is per minute and ticks come from several places
+    _seen, _last_fetch, _db = None, 0.0, None
+
     def fetch(self):
-        """Unread inbox mail. It stays unread until ack(), after the reply is stored."""
+        """Unread inbox replies to OPEN events only: the search asks Gmail for subjects carrying an open
+        event's ID, so the host's other mail is never opened or stored, and nothing is called when no
+        event is open. Each message is opened once per instance. It stays unread until ack()."""
         from .mailer import parse_raw
-        if not self.load():
+        if not self.load() or time.time() - self._last_fetch < self.FETCH_EVERY:
+            return []
+        self._last_fetch, self._seen = time.time(), self._seen if self._seen is not None else set()
+        self._db = self._db or db.connect()
+        codes = [r["event_code"] for r in self._db.execute("SELECT event_code FROM events WHERE status='ACTIVE'")]
+        if not codes:
             return []
         tok = self._access()
-        q = urllib.parse.urlencode({"q": "in:inbox is:unread", "maxResults": 50})
+        q = "in:inbox is:unread newer_than:7d {" + " ".join(f'subject:"{c}"' for c in codes) + "}"
         out = []
-        for m in _post(f"{API}/messages?{q}", token=tok).get("messages", []):
+        for m in _post(f"{API}/messages?" + urllib.parse.urlencode({"q": q, "maxResults": 25}), token=tok).get("messages", []):
+            if m["id"] in self._seen:
+                continue
+            self._seen.add(m["id"])
             raw = _post(f"{API}/messages/{m['id']}?format=raw", token=tok)["raw"]
             out.append(dict(parse_raw(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))), ref=m["id"]))
         return out

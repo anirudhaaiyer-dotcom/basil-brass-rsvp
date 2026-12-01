@@ -292,4 +292,12 @@ def test_gmail_oauth_connect_send_and_read(monkeypatch):
         S.mailer.send("g@x.test", "[EV-01] Hi", "Hello", "<m@x>")
         sent = [b for u, b in calls if u.endswith("/messages/send")][0]
         assert b"To: g@x.test" in base64.urlsafe_b64decode(sent["raw"])
-        assert S.mailer.fetch()[0]["subject"] == "Re: [EV-01] Hi"
+        assert S.mailer.fetch() == [] and not any("/messages?" in u for u, _ in calls)  # no open event: no calls
+        S.conn.execute("INSERT INTO events(event_code, name, venue_capacity, host_email, reminder_gap_minutes,"
+                       " rsvp_window_minutes, status, created_at) VALUES ('EV-01','D',5,'h@x.test',15,45,'ACTIVE','t')")
+        S.mailer._last_fetch = 0
+        got = S.mailer.fetch()
+        q = [u for u, _ in calls if "/messages?" in u][0]
+        assert got[0]["subject"] == "Re: [EV-01] Hi" and "subject%3A%22EV-01%22" in q
+        S.mailer._last_fetch = 0
+        assert S.mailer.fetch() == []          # the same message is not opened twice
