@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/
 .taste-skill/
 .claude/
+.vercel
+.env*

@@ -1,0 +1,10 @@
+.venv
+data
+.env
+.env.*
+__pycache__
+.pytest_cache
+.taste-skill
+.claude
+datasets
+tests

@@ -158,10 +158,10 @@ class PgConn:
         from psycopg.rows import dict_row
         # prepare_threshold=None: Neon's pooled endpoint (PgBouncer) can't keep prepared statements
         self.c = psycopg.connect(url, autocommit=True, row_factory=dict_row, prepare_threshold=None)
-        ddl = SCHEMA.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY")
-        self.c.execute(ddl)
-        for table, col, ddl in MIGRATIONS:
-            self.c.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {ddl}")
+        alters = "".join(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {d};\n" for t, c, d in MIGRATIONS)
+        # One transaction under a lock: cold starts arrive together and racing CREATE TABLEs collide.
+        self.c.execute("BEGIN; SELECT pg_advisory_xact_lock(726201);\n"
+                       + SCHEMA.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY") + alters + "COMMIT;")
 
     def execute(self, sql, params=()):
         returning = sql.lstrip().upper().startswith("INSERT") and "RETURNING" not in sql.upper()
