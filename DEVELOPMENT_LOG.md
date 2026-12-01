@@ -93,3 +93,9 @@
 - **Postgres path** in `app/db.py` (`PgConn`): used when `DATABASE_URL` is set. Translates `?` placeholders, `INSERT OR IGNORE`, `BEGIN IMMEDIATE`, `lastrowid` (via `RETURNING id`) and `row[0]`. Two queries were made portable instead (retry cap, latest email per guest). SQLite stays the default and is what the tests use; `tests/pg_plugin.py` runs the same tests on Postgres.
 - **Serverless scheduler:** no thread on Vercel; the tick runs on API requests (at most every `TICK_SECONDS`) and at `/api/cron/tick` (bearer `CRON_SECRET`, called by Vercel Cron daily).
 - The supplied template is bundled in `samples/` so the template test runs anywhere.
+
+## 2026-12-01: live email on the deployed app
+
+- **Gmail API with Google sign-in** (`app/gmail.py`): Settings › Connect Gmail; only `GMAIL_ACCOUNT` can connect; refresh token stored in `app_settings`. Reader limited to unread replies to open events (first version opened all unread mail, hit Gmail's per-minute quota and stored 50 unrelated emails; fixed and those rows deleted).
+- **Serverless hardening:** send time budget per round, stuck "sending" rows retried after 10 min, one SMTP connection per round, Postgres reconnect after Neon idles, schema setup under an advisory lock, test mode lets the same event ID be uploaded again.
+- **Verified live:** two real guests invited, reminded, one reply read, final headcount delivered. 157 tests pass; 120/120 datasets.

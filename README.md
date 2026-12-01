@@ -7,7 +7,7 @@ The host uploads the guest list (the Excel template). The app emails every guest
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/uvicorn app.main:app --port 8765          # open http://localhost:8765
-.venv/bin/python -m pytest -q                        # 154 tests
+.venv/bin/python -m pytest -q                        # 157 tests
 ```
 
 ### Checking many datasets at once
@@ -181,17 +181,21 @@ The inbound webhook accepts JSON or a form post (`from`, `subject`, `text`, `mes
 
 The IMAP reader uses `BODY.PEEK` and only marks a message read after it has been stored, so a crash can't lose a reply. Replies are matched by `In-Reply-To` thread first, then by the `[EVENT-ID]` in the subject. Either way the sender must be a guest of that event, or the email is ignored and logged.
 
-## Live demo (Vercel + Neon)
+## Live demo (Vercel + Neon + Gmail)
 
-- **App:** https://basil-brass-rsvp-smoky.vercel.app (test mode: emails are simulated and shown in the app; nothing reaches a real inbox)
+- **App:** https://basil-brass-rsvp-smoky.vercel.app (**live email**: invitations, reminders and reports really go out, from the host's Gmail)
 - **Code:** https://github.com/anirudhaaiyer-dotcom/basil-brass-rsvp
 
-Open the link, download the template or use your own workbook, upload it, run the practice run, send, then use **Simulate a reply** on any guest and **Close now** to get the final headcount and caterer sheet. Settings has sample events and the test lab (drop many .xlsx files at once).
+Open the link, download the template or use your own workbook, upload it, check it, run the practice run and send. Guests get real emails and reply in their own words; the desk reads the replies, chases, seats, and emails the host the final headcount when the window closes. Use your own addresses for guests and host. **Close now** ends the window early. Settings has sample events and the test lab (drop many .xlsx files at once, nothing is sent).
 
 How it runs there:
-- **Database:** Postgres on Neon when `DATABASE_URL` is set (`app/db.py` translates the few SQLite-only bits); SQLite everywhere else, including the tests.
-- **Scheduler:** Vercel has no long-running process, so the work a background thread does locally (read replies, send due reminders, close at the deadline) runs on incoming API requests at most every `TICK_SECONDS`, and at `GET /api/cron/tick` (protected by `CRON_SECRET`). Vercel Cron calls it daily (the most the free plan allows); for minute-by-minute reminders with nobody on the page, point a free pinger such as cron-job.org at it with the header `Authorization: Bearer <CRON_SECRET>`.
-- **Settings on Vercel:** `DATABASE_URL`, `EMAIL_MODE=mock`, `CRON_SECRET`. No `APP_PASSWORD`, so reviewers can open it; set one before using it with real guests.
+- **Email:** the Gmail API, signed in with Google (OAuth, `app/gmail.py`); no password is stored, only the refresh token from the host's own consent. Only `GMAIL_ACCOUNT` can connect. The reader only opens unread mail whose subject carries an open event's ID, so the host's other mail is never read or stored.
+- **Database:** Postgres on Neon when `DATABASE_URL` is set (`app/db.py` translates the few SQLite-only bits and reconnects when Neon drops an idle connection); SQLite everywhere else, including the tests.
+- **Scheduler:** Vercel has no long-running process, so the work a background thread does locally (read replies, send due reminders, close at the deadline) runs on incoming API requests at most every `TICK_SECONDS`, and at `GET /api/cron/tick` (protected by `CRON_SECRET`). A free pinger (cron-job.org) calls `/api/health` every minute so reminders and the close happen with nobody on the page. Each round of sending stops after 25 s so a big list never outruns Vercel's request limit; the rest goes next round.
+- **Settings on Vercel:** `DATABASE_URL`, `EMAIL_MODE=gmail`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GMAIL_ACCOUNT`, `GMAIL_REDIRECT_URI`, `CRON_SECRET`. No `APP_PASSWORD`, so reviewers can open it.
+- **Verified live (2026-12-01):** a two-guest event: both invited, both reminded after the gap, one reply read ("Attending, party of 1"), the other marked `NO_REPLY`, and `[EV-TEST] Final headcount` delivered to the host.
+
+Gmail setup for your own copy: Google Cloud project › enable the Gmail API › Google Auth Platform (Internal for a Workspace domain) › OAuth client "Web application" with redirect URI `<app>/api/gmail/callback` › set the variables above › Settings › **Connect Gmail**.
 
 Run the test suite against Postgres too (uses a throwaway schema `t_basil`): `PG_URL_FILE=<file holding the URL> .venv/bin/python -m pytest -p tests.pg_plugin`.
 
