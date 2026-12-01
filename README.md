@@ -183,8 +183,8 @@ The IMAP reader uses `BODY.PEEK` and only marks a message read after it has been
 
 ## Live demo (Vercel + Neon)
 
-- **App:** LIVE_URL (test mode: emails are simulated and shown in the app; nothing reaches a real inbox)
-- **Code:** REPO_URL
+- **App:** https://basil-brass-rsvp-smoky.vercel.app (test mode: emails are simulated and shown in the app; nothing reaches a real inbox)
+- **Code:** https://github.com/anirudhaaiyer-dotcom/basil-brass-rsvp
 
 Open the link, download the template or use your own workbook, upload it, run the practice run, send, then use **Simulate a reply** on any guest and **Close now** to get the final headcount and caterer sheet. Settings has sample events and the test lab (drop many .xlsx files at once).
 
