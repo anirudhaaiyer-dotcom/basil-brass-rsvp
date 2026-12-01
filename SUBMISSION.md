@@ -6,7 +6,7 @@
 |---|---|
 | Live app (Vercel) | https://basil-brass-rsvp-smoky.vercel.app |
 | GitHub repo | https://github.com/anirudhaaiyer-dotcom/basil-brass-rsvp |
-| Launch video (20 s) | https://github.com/anirudhaaiyer-dotcom/basil-brass-rsvp/blob/main/docs/launch-video.mp4 |
+| Launch video (20 s) | https://raw.githubusercontent.com/anirudhaaiyer-dotcom/basil-brass-rsvp/main/docs/launch-video.mp4 |
 
 ## How to test it
 1. Open the live app (no login). **Get the template** or use your own Excel guest list. Put **real email addresses you can read** for the guests and the host.
