@@ -246,8 +246,11 @@ def _get_mailer():
         return SmtpMailer()
     if mode == "resend":
         return ResendMailer()
+    if mode == "gmail":
+        from .gmail import GmailApiMailer
+        return GmailApiMailer()
     if mode != "mock":
-        raise RuntimeError(f"Unknown EMAIL_MODE={mode!r}; use mock, resend or smtp")
+        raise RuntimeError(f"Unknown EMAIL_MODE={mode!r}; use mock, gmail, resend or smtp")
     return MockMailer(os.environ.get("MAIL_FROM") or os.environ.get("SMTP_FROM") or "rsvp@basil-brass.local")
 
 

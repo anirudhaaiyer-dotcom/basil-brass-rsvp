@@ -249,3 +249,47 @@ def test_serverless_tick_on_request_and_cron(client, monkeypatch):
     client.auth = None  # the cron caller sends only its bearer token
     assert client.get("/api/cron/tick").status_code == 401
     assert client.get("/api/cron/tick", headers={"authorization": "Bearer c1"}).json()["ok"] is True
+
+
+def test_gmail_oauth_connect_send_and_read(monkeypatch):
+    """Connect Gmail with Google sign-in: only GMAIL_ACCOUNT may connect; then mail goes out via the Gmail API."""
+    import base64
+    from app import gmail
+    monkeypatch.setenv("DB_PATH", os.path.join(tempfile.mkdtemp(), "g.db"))
+    monkeypatch.setenv("SCHEDULER_ENABLED", "0")
+    for k, v in {"EMAIL_MODE": "gmail", "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "cs",
+                 "GMAIL_ACCOUNT": "host@school.test"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    who, calls = {"email": "intruder@gmail.com"}, []
+
+    def fake(url, data=None, token=None, body=None):
+        calls.append((url, body))
+        if url == gmail.TOKEN:
+            return {"access_token": "at", "refresh_token": "rt", "expires_in": 3600}
+        if url.endswith("/profile"):
+            return {"emailAddress": who["email"]}
+        if "/messages?" in url:
+            return {"messages": [{"id": "m1"}]}
+        if url.endswith("format=raw"):
+            raw = b"From: Riya <riya@x.test>\r\nSubject: Re: [EV-01] Hi\r\nMessage-ID: <r1@x>\r\n\r\nYes!"
+            return {"raw": base64.urlsafe_b64encode(raw).decode().rstrip("=")}
+        return {}
+    monkeypatch.setattr(gmail, "_post", fake)
+    from app.main import app, S
+    with TestClient(app) as c:
+        assert c.get("/api/settings").json()["gmail"] == {"on": True, "connected": False, "account": None, "allowed": "host@school.test"}
+        r = c.get("/api/gmail/connect", follow_redirects=False)
+        assert r.status_code == 307 and "login_hint=host%40school.test" in r.headers["location"]
+        state = gmail.get_setting(S.conn, "oauth_state")
+        assert "bad-state" in c.get("/api/gmail/callback?code=x&state=nope", follow_redirects=False).headers["location"]
+        assert "failed" in c.get(f"/api/gmail/callback?code=x&state={state}", follow_redirects=False).headers["location"]  # wrong account
+        c.get("/api/gmail/connect", follow_redirects=False)
+        who["email"] = "host@school.test"
+        r = c.get(f"/api/gmail/callback?code=x&state={gmail.get_setting(S.conn, 'oauth_state')}", follow_redirects=False)
+        assert r.headers["location"].endswith("gmail=connected")
+        assert c.get("/api/settings").json()["gmail"]["account"] == "host@school.test"
+        S.mailer.send("g@x.test", "[EV-01] Hi", "Hello", "<m@x>")
+        sent = [b for u, b in calls if u.endswith("/messages/send")][0]
+        assert b"To: g@x.test" in base64.urlsafe_b64decode(sent["raw"])
+        assert S.mailer.fetch()[0]["subject"] == "Re: [EV-01] Hi"

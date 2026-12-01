@@ -81,6 +81,12 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail TEXT
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,                    -- e.g. gmail_refresh_token (from the host's own Google consent)
+  value TEXT
+);
+
 CREATE INDEX IF NOT EXISTS ix_guests_event ON guests(event_id);
 CREATE INDEX IF NOT EXISTS ix_messages_event ON messages(event_id);
 CREATE INDEX IF NOT EXISTS ix_messages_status ON messages(status);

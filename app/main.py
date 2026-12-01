@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from . import db, engine
+from . import db, engine, gmail
 from .excel import EMAIL_RE, EVENT_COLS, GUEST_COLS, annotate, email_flag, issues, parse_workbook
 from .interpret import get_interpreter
 from .mailer import get_mailer, new_message_id, parse_raw, parseaddr
@@ -600,11 +600,46 @@ def settings():
                         "gemini_key": bool(os.environ.get("GEMINI_API_KEY")),
                         "paid_key": bool(os.environ.get("ANTHROPIC_API_KEY"))},
         "access": {"password_set": bool(os.environ.get("APP_PASSWORD"))},
+        "gmail": {"on": m.provider == "gmail", "connected": bool(m.provider == "gmail" and m.load(S.conn)),
+                  "account": getattr(m, "account", None), "allowed": os.environ.get("GMAIL_ACCOUNT") or None},
         "whatsapp": {"mode": "cloud" if (S.mailer.whatsapp and S.mailer.whatsapp.live) else "simulated" if S.mailer.whatsapp else "none",
                      "keys": _set("WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE")},
         "scheduler": {"tick_seconds": float((os.environ.get("TICK_SECONDS") or "10")), "last_tick": S.last_tick,
                       "last_error": S.last_tick_error},
     }
+
+
+def _gmail_redirect(request: Request):
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    return os.environ.get("GMAIL_REDIRECT_URI") or f"{proto}://{request.headers['host']}/api/gmail/callback"
+
+
+@api.get("/api/gmail/connect")
+def gmail_connect(request: Request):
+    """Sends the host to Google's consent page. Only GMAIL_ACCOUNT can complete it (checked in the callback)."""
+    if S.mailer.provider != "gmail":
+        raise HTTPException(409, "Set EMAIL_MODE=gmail first")
+    state = secrets.token_urlsafe(24)
+    gmail.set_setting(S.conn, "oauth_state", state)
+    return RedirectResponse(gmail.auth_url(_gmail_redirect(request), state))
+
+
+@api.get("/api/gmail/callback")
+def gmail_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    expected = gmail.get_setting(S.conn, "oauth_state")
+    if error or not code or not expected or not secrets.compare_digest(state, expected):
+        return RedirectResponse("/#/settings?gmail=" + ("denied" if error else "bad-state"))
+    gmail.set_setting(S.conn, "oauth_state", "")
+    try:
+        token, account = gmail.exchange_code(code, _gmail_redirect(request))
+    except Exception as e:  # noqa: BLE001 - shown to the host, never the token
+        log.warning("gmail connect failed: %s", e)
+        return RedirectResponse("/#/settings?gmail=failed")
+    gmail.set_setting(S.conn, "gmail_refresh_token", token)
+    gmail.set_setting(S.conn, "gmail_account", account)
+    S.mailer.connected(token, account)
+    engine.audit(S.conn, None, None, "gmail_connected", account, now())
+    return RedirectResponse("/#/settings?gmail=connected")
 
 
 class TestEmailIn(BaseModel):

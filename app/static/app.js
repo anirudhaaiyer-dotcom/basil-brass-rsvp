@@ -706,12 +706,12 @@ async function viewSettings() {
   const ok = (b, yes = "Set", no = "Not set") => `<span class="pill ${b ? "pos" : ""}">${b ? yes : no}</span>`;
   const k = s.email.keys;
   const keyRow = (label, name) => `<div class="srow"><span>${label} <span class="code">${name}</span></span>${ok(k[name])}</div>`;
-  const prov = { mock: "Test mode (simulated)", resend: "Resend API", smtp: "Gmail / mailbox" }[s.email.provider] || s.email.provider;
+  const prov = { mock: "Test mode (simulated)", resend: "Resend API", smtp: "Gmail / mailbox", gmail: "Gmail (signed in with Google)" }[s.email.provider] || s.email.provider;
   main.innerHTML = `<div class="head"><div><h1>Settings</h1><p>Keys and passwords live in the server's <span class="code">.env</span> file, never in the browser. This page shows what's set and lets you test it.</p></div></div>
     <div class="set"><div class="lbl"><h2>Sending email</h2><p>Invitations, reminders and the final report go out through this.</p></div><div class="panel">
       <div class="srow"><span>Provider</span><span>${s.email.live ? '<span class="pill pos">Live</span>' : '<span class="pill warn">Test mode</span>'} <b>${esc(prov)}</b></span></div>
       <div class="srow"><span>Sends from</span><b>${esc(s.email.from)}</b></div>
-      ${s.email.provider === "resend" ? keyRow("Email API key", "RESEND_API_KEY") + keyRow("Sender", "MAIL_FROM") : keyRow("Mail server", "SMTP_HOST") + keyRow("Mailbox", "SMTP_USER") + keyRow("App password", "SMTP_PASSWORD") + keyRow("Sender", "SMTP_FROM")}
+      ${s.gmail.on ? `<div class="srow"><span>Gmail account${s.gmail.allowed ? ` <span class="meta">(only ${esc(s.gmail.allowed)} can connect)</span>` : ""}</span><span>${s.gmail.connected ? `<span class="pill pos">Connected</span> <b>${esc(s.gmail.account)}</b>` : '<span class="pill warn">Not connected</span>'} <a class="btn${s.gmail.connected ? "" : " btn-primary"}" href="/api/gmail/connect">${s.gmail.connected ? "Reconnect" : "Connect Gmail"}</a></span></div>` : s.email.provider === "resend" ? keyRow("Email API key", "RESEND_API_KEY") + keyRow("Sender", "MAIL_FROM") : keyRow("Mail server", "SMTP_HOST") + keyRow("Mailbox", "SMTP_USER") + keyRow("App password", "SMTP_PASSWORD") + keyRow("Sender", "SMTP_FROM")}
       <form class="srow" id="test-form"><label class="field" style="flex:1;min-width:220px">Send a test email to <input class="input" type="email" id="test-to" name="email" autocomplete="email" required placeholder="you@yourcompany.com"></label>
         <button class="btn btn-primary" style="align-self:flex-end">${ic("send")} Send test</button></form>
       ${s.email.provider === "resend" ? "" : `<details class="help"><summary>Set up Gmail or Google Workspace (free)</summary><ol>
@@ -843,7 +843,12 @@ async function route() {
     if (h === "#/new") viewNew();
     else if (h === "#/followups") await viewFollowups();
     else if (h === "#/events") await viewEvents();
-    else if (h === "#/settings") await viewSettings();
+    else if (h.startsWith("#/settings")) {
+      await viewSettings();
+      const g = new URLSearchParams(h.split("?")[1] || "").get("gmail");
+      if (g) toast({ connected: "Gmail connected.", denied: "Gmail was not connected: access was declined.",
+        failed: "Gmail could not be connected (wrong account, or Google refused). Try again.", "bad-state": "That sign-in link expired. Click Connect Gmail again." }[g] || "");
+    }
     else if (h === "#/testlab") viewTestlab();
     else if ((m = h.match(/^#\/events\/(\d+)\/caterer$/))) await viewCaterer(+m[1]);
     else if ((m = h.match(/^#\/events\/(\d+)$/))) await viewEvent(+m[1]);
