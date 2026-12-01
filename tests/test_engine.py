@@ -563,3 +563,43 @@ def test_old_database_gets_phone_column(tmp_path):
     c.commit(); c.close()
     conn = db.connect(path)
     assert "phone" in {r[1] for r in conn.execute("PRAGMA table_info(guests)")}
+
+
+def test_flush_stops_at_time_budget_and_recovers_stuck_sends(monkeypatch):
+    """Serverless: a request must finish; the rest goes next tick. A send killed mid-way is retried later."""
+    w = World([G(i) for i in range(1, 6)])
+    monkeypatch.setenv("FLUSH_BUDGET_SECONDS", "0")   # time is up after the first email
+    engine.activate(w.conn, w.eid, w.mailer, w.now)
+    statuses = [m["status"] for m in w.sent("INVITE")]
+    assert statuses.count("SIMULATED") == 1 and statuses.count("PENDING") == 4
+    monkeypatch.delenv("FLUSH_BUDGET_SECONDS")
+    w.tick(1)
+    assert all(m["status"] == "SIMULATED" for m in w.sent("INVITE"))
+    # a worker died after claiming a row
+    w.conn.execute("UPDATE messages SET status='SENDING', next_attempt_at=? WHERE id=?",
+                   (engine.iso(w.now), w.sent("INVITE")[0]["id"]))
+    w.tick(5)
+    assert w.sent("INVITE")[0]["status"] == "SENDING"      # too soon: it may still be sending
+    w.tick(12)
+    assert w.sent("INVITE")[0]["status"] == "SIMULATED"    # retried after 10 minutes
+
+
+def test_smtp_mailer_reuses_one_connection(monkeypatch):
+    from app import mailer as M
+    for k, v in {"SMTP_HOST": "smtp.test", "SMTP_USER": "u", "SMTP_PASSWORD": "p", "SMTP_FROM": "u@test",
+                 "IMAP_HOST": "imap.test"}.items():
+        monkeypatch.setenv(k, v)
+    logins = []
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): self.sent = 0
+        def starttls(self): pass
+        def login(self, u, p): logins.append(u)
+        def noop(self): return (250, b"ok")
+        def send_message(self, msg): self.sent += 1
+
+    monkeypatch.setattr(M.smtplib, "SMTP", FakeSMTP)
+    m = M.SmtpMailer()
+    for i in range(3):
+        m.send("g@test", "[EV-01] Hi", "body", f"<{i}@test>")
+    assert logins == ["u"] and m._s.sent == 3

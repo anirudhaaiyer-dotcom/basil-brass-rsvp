@@ -1,6 +1,6 @@
 # Dataset check: datasets/generated
 
-120 files in 2.0s. **120 passed, 0 failed.**
+120 files in 2.2s. **120 passed, 0 failed.**
 
 | File | Expected | Outcome | OK | Detail |
 |---|---|---|---|---|

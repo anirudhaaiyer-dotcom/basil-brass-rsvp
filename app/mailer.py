@@ -146,10 +146,28 @@ class SmtpMailer:
         if in_reply_to:
             msg["In-Reply-To"] = msg["References"] = in_reply_to
         msg.set_content(body)
-        with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=30) as s:
-            s.starttls()
-            s.login(self.user, self.password)
-            s.send_message(msg)
+        try:
+            self._smtp().send_message(msg)
+        except (smtplib.SMTPServerDisconnected, OSError):  # Gmail drops idle connections: reconnect once
+            self._s = None
+            self._smtp().send_message(msg)
+
+    _s = None
+
+    def _smtp(self):
+        """One logged-in connection reused across sends (a fresh login per email is ~1s; 100 guests would
+        outrun a serverless request)."""
+        if self._s is not None:
+            try:
+                if self._s.noop()[0] == 250:
+                    return self._s
+            except (smtplib.SMTPException, OSError):
+                pass
+        s = smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=30)
+        s.starttls()
+        s.login(self.user, self.password)
+        self._s = s
+        return s
 
     def fetch(self):
         return self.inbox.fetch()

@@ -7,7 +7,9 @@ unique idempotency key).
 """
 import json
 import logging
+import os
 import re
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -242,14 +244,23 @@ def _queue(conn, event_id, guest_id, kind, key, to, subject, body, now, in_reply
 
 
 def flush_outbox(conn, mailer, now):
-    """Send due PENDING/FAILED messages. Each row is claimed atomically, so two workers can't double-send."""
+    """Send due PENDING/FAILED messages. Each row is claimed atomically, so two workers can't double-send.
+    Stops after FLUSH_BUDGET_SECONDS so a serverless request finishes; the next tick sends the rest."""
+    started, budget = time.monotonic(), float(os.environ.get("FLUSH_BUDGET_SECONDS") or "25")
+    # A row claimed by a worker that was killed mid-send (e.g. a serverless timeout) is retried after 10 min.
+    # shortcut: if that worker did send before dying, the guest gets the email twice; rare, better than never.
+    conn.execute("UPDATE messages SET status='FAILED', last_error='Interrupted while sending; retrying'"
+                 " WHERE direction='OUT' AND status='SENDING' AND next_attempt_at <= ?",
+                 (iso(now - timedelta(minutes=10)),))
     rows = conn.execute("SELECT * FROM messages WHERE direction='OUT' AND status IN ('PENDING','FAILED')"
                         " AND attempts < ? AND next_attempt_at <= ? ORDER BY id",
                         (MAX_SEND_ATTEMPTS, iso(now))).fetchall()
     sent = 0
-    for m in rows:
-        claimed = conn.execute("UPDATE messages SET status='SENDING', attempts=attempts+1 WHERE id=? AND status=?",
-                               (m["id"], m["status"])).rowcount
+    for k, m in enumerate(rows):
+        if k and time.monotonic() - started > budget:  # always make progress: at least one per call
+            break
+        claimed = conn.execute("UPDATE messages SET status='SENDING', attempts=attempts+1, next_attempt_at=?"
+                               " WHERE id=? AND status=?", (iso(now), m["id"], m["status"])).rowcount
         if not claimed:
             continue
         sender = getattr(mailer, "whatsapp", None) if m["kind"] == "WHATSAPP" else mailer
