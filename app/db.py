@@ -157,7 +157,10 @@ class PgConn:
         import psycopg
         from psycopg.rows import dict_row
         # prepare_threshold=None: Neon's pooled endpoint (PgBouncer) can't keep prepared statements
-        self.c = psycopg.connect(url, autocommit=True, row_factory=dict_row, prepare_threshold=None)
+        self.url, self.in_tx = url, False
+        self._connect = lambda: psycopg.connect(url, autocommit=True, row_factory=dict_row, prepare_threshold=None)
+        self._lost = psycopg.OperationalError
+        self.c = self._connect()
         alters = "".join(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {c} {d};\n" for t, c, d in MIGRATIONS)
         # One transaction under a lock: cold starts arrive together and racing CREATE TABLEs collide.
         self.c.execute("BEGIN; SELECT pg_advisory_xact_lock(726201);\n"
@@ -166,7 +169,23 @@ class PgConn:
     def execute(self, sql, params=()):
         returning = sql.lstrip().upper().startswith("INSERT") and "RETURNING" not in sql.upper()
         q = to_pg(sql) + (" RETURNING id" if returning else "")
-        return PgCursor(self.c.execute(q, params or None), returning)
+        head = sql.lstrip()[:8].upper()
+        try:
+            cur = self.c.execute(q, params or None)
+        except self._lost:
+            # Neon closes idle connections. Reconnect and retry once, but never mid-transaction:
+            # its earlier statements are gone, so the caller must see the error and roll back.
+            if self.in_tx:
+                self.in_tx = False
+                self.c = self._connect()
+                raise
+            self.c = self._connect()
+            cur = self.c.execute(q, params or None)
+        if head.startswith("BEGIN"):
+            self.in_tx = True
+        elif head.startswith(("COMMIT", "ROLLBACK")):
+            self.in_tx = False
+        return PgCursor(cur, returning)
 
     def executemany(self, sql, seq):
         with self.c.cursor() as cur:
