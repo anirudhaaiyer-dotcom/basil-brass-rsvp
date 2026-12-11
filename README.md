@@ -42,7 +42,7 @@ DB_PATH=data/demo.db .venv/bin/python -m scripts.seed_demo
 DB_PATH=data/demo.db .venv/bin/uvicorn app.main:app --port 8765
 ```
 
-Configuration lives in a `.env` file next to this README (copy `.env.example`); the app reads it on start, and real environment variables win over it. With no configuration the app runs in **test mode**: nothing leaves your computer, every outgoing email is stored and labelled *Simulated*, and the **Log reply** dialog has a *Test email* mode that pushes a reply through the same pipeline a real email takes. `samples/` has a valid demo workbook and an invalid one.
+Configuration lives in a `.env` file next to this README (copy `.env.example`); the app reads it on start, and real environment variables win over it. With no configuration the app runs in **test mode**: nothing leaves your computer, every outgoing email is stored and labelled *Simulated*, and the **Log reply** dialog has a *Test email* mode that pushes a reply through the same pipeline a real email takes. `samples/` has a valid demo workbook, an invalid one, and `EV-GALA_200_guests.xlsx`: a messy 200-guest list (title rows, a blank row, CAPS and `Name <email>` addresses, phones, plus-ones, 22 VIPs, 150 seats so a waitlist forms). Its addresses are `@example.com`, so use it with **Practice run**; for a live send, put real addresses in first.
 
 ## How it works
 
