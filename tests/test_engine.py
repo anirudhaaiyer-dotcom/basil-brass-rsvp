@@ -410,9 +410,16 @@ def test_reupload_replaces_draft_but_not_active_event():
     eid3 = engine.create_draft(w.conn, parsed, "again.xlsx", w.now, reuse_code=True)
     eid4 = engine.create_draft(w.conn, parsed, "third.xlsx", w.now, reuse_code=True)  # eid3 is a draft: replaced
     engine.activate(w.conn, eid4, w.mailer, w.now)
-    engine.create_draft(w.conn, parsed, "fourth.xlsx", w.now, reuse_code=True)
+    eid5 = engine.create_draft(w.conn, parsed, "fourth.xlsx", w.now, reuse_code=True)
     codes = sorted(r["event_code"] for r in w.conn.execute("SELECT event_code FROM events"))
     assert codes == ["EV-01", "EV-01-run1", "EV-01-run2"]
+    # live mode: a running event blocks the ID, a closed one steps aside
+    engine.activate(w.conn, eid5, w.mailer, w.now)
+    with pytest.raises(engine.RuleError):
+        engine.create_draft(w.conn, parsed, "live.xlsx", w.now)
+    w.conn.execute("UPDATE events SET status='CLOSED' WHERE event_code='EV-01'")
+    engine.create_draft(w.conn, parsed, "live.xlsx", w.now)
+    assert w.conn.execute("SELECT COUNT(*) FROM events WHERE event_code='EV-01-run3'").fetchone()[0] == 1
 
 
 def test_resend_mailer_payload(monkeypatch):
