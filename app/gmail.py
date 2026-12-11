@@ -122,9 +122,15 @@ class GmailApiMailer:
         from .mailer import parse_raw
         if not self.load() or time.time() - self._last_fetch < self.FETCH_EVERY:
             return []
-        self._last_fetch, self._seen = time.time(), self._seen if self._seen is not None else set()
+        now = time.time()
+        self._last_fetch = now
+        # id -> when opened; forgotten after 10 min so a reply whose processing failed is tried again
+        self._seen = {k: t for k, t in (self._seen or {}).items() if now - t < 600}
         self._db = self._db or db.connect()
-        codes = [r["event_code"] for r in self._db.execute("SELECT event_code FROM events WHERE status='ACTIVE'")]
+        # open events, plus events closed in the last 3 days so late replies still get an answer
+        since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now - 3 * 86400))
+        codes = [r["event_code"] for r in self._db.execute(
+            "SELECT event_code FROM events WHERE status='ACTIVE' OR (status='CLOSED' AND finalized_at >= ?)", (since,))]
         if not codes:
             return []
         tok = self._access()
@@ -133,7 +139,7 @@ class GmailApiMailer:
         for m in _post(f"{API}/messages?" + urllib.parse.urlencode({"q": q, "maxResults": 25}), token=tok).get("messages", []):
             if m["id"] in self._seen:
                 continue
-            self._seen.add(m["id"])
+            self._seen[m["id"]] = now
             raw = _post(f"{API}/messages/{m['id']}?format=raw", token=tok)["raw"]
             out.append(dict(parse_raw(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))), ref=m["id"]))
         return out

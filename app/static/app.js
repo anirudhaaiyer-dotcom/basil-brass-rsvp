@@ -96,7 +96,8 @@ const STATUS = {
 const pill = (s) => { const [t, c] = STATUS[s] || [s, ""]; return `<span class="pill ${c}">${esc(t)}</span>`; };
 const KIND = { INVITE: "Invitation", REMINDER: "Reminder", CLARIFY: "Asked to confirm", WAITLIST: "Waitlist notice", PARTIAL: "Your places",
   ESCALATION: "VIP alert to host", FINAL_REPORT: "Final report", VALIDATION_ERROR: "File rejected", REPLY: "Guest reply",
-  LOGGED: "Logged by you", TEST: "Test email", WHATSAPP: "WhatsApp reminder" };
+  LOGGED: "Logged by you", TEST: "Test email", WHATSAPP: "WhatsApp reminder", CONFIRM: "RSVP confirmation",
+  NOTED: "Noted as not coming", LATE: "Replies closed note", LATE_REPLY: "Late reply to host" };
 const FLAG_KIND = { placeholder: "won't arrive", typo: "probably a typo", disposable: "throwaway inbox", shared: "shared inbox" };
 const groups = (by) => { const g = (k) => by[k] || 0;
   return { coming: g("ATTENDING") + g("CONFIRMED"), ask: g("CLARIFICATION_PENDING"), wait: g("INVITED"), out: g("DECLINED") + g("UNCLEAR") + g("NO_REPLY"), wl: g("WAITLISTED") }; };

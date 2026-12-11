@@ -195,6 +195,29 @@ def guest_email(ev, g, kind, n=0):
                 f"{'are' if seats > 1 else 'is'} confirmed for {name}.\n\n"
                 f"We couldn't fit your other {extra} guest{'s' if extra > 1 else ''}: the venue is full. "
                 "The host will contact you directly if space opens up.\n" + _sign())
+    if kind == "CONFIRM":  # every clear "yes" gets an answer back
+        party = g["party_size"]
+        diet = ", ".join(f"{d['label']}" + (f" x{d['people']}" if d.get("people", 1) > 1 else "")
+                         for d in json.loads(g["dietary_json"] or "[]"))
+        return (f"[{code}] Thank you, we have your RSVP for {name}",
+                f"Dear {first},\n\nThank you for replying. We have you down as attending {name}"
+                f"{f', with {party - 1} guest' + ('s' if party > 2 else '') if party > 1 else ''}"
+                f" ({party} {'seat' if party == 1 else 'seats'} requested).\n"
+                f"{f'Dietary requirements noted: {diet}.' if diet else 'No dietary requirements noted.'}\n\n"
+                f"Seats are allocated when replies close at {ist(ev['deadline_at'])}: VIPs first, then in the order "
+                "replies came in. If the venue fills up before your turn, we will tell you straight away.\n\n"
+                "To change anything, just reply to this email.\n" + _sign())
+    if kind == "NOTED":  # still unclear after the one clarification: counted as not attending, and told so
+        return (f"[{code}] We have noted you as not attending {name}",
+                f"Dear {first},\n\nThank you for your reply. As we could not get a clear yes, we have noted you as "
+                f"not attending {name}.\n\nIf you would like to attend, reply \"Yes, I'll attend\" before "
+                f"{ist(ev['deadline_at'])} and we will update your RSVP.\n" + _sign())
+    if kind == "LATE":  # replied after the window closed
+        return (f"[{code}] RSVPs for {name} have closed",
+                f"Dear {first},\n\nThank you for your reply. RSVPs for {name} closed at {ist(ev['deadline_at'])}, "
+                "so we could not change your RSVP automatically.\n\n"
+                "We have passed your message to the host, who will contact you directly if anything can be arranged.\n"
+                + _sign())
     if kind == "WAITLIST":
         party = g["party_size"]
         return (f"[{code}] You are on the waitlist for {name}",
@@ -323,7 +346,14 @@ def ingest_reply(conn, interpreter, mailer, *, message_id, from_addr, subject, b
             return done("IGNORED", f"Sender {sender} is not a guest of {ev['event_code']}. Nothing changed.")
         if ev["status"] != "ACTIVE":
             audit(conn, ev["id"], g["id"], "late_reply", "reply arrived after the RSVP window closed; not applied", now)
-            return done("LATE", "Arrived after the RSVP window closed. Recorded only; the final report is unchanged.")
+            queue_guest_email(conn, ev, g, "LATE", now, n=msg_id)
+            _queue(conn, ev["id"], g["id"], "LATE_REPLY", f"{ev['event_code']}:{g['guest_code']}:LATE_REPLY:{msg_id}",
+                   ev["host_email"], f"[{ev['event_code']}] Late reply from {g['guest_code']} ({g['name']})",
+                   f"{g['name']} ({g['guest_code']}, {g['email']}) replied after RSVPs closed at "
+                   f"{ist(ev['deadline_at'])}. The final headcount was not changed.\n\nTheir message:\n\n"
+                   f"{nlp.strip_quoted(body or '') or body}\n", now)
+            return done("LATE", "Arrived after the RSVP window closed. Guest told; reply forwarded to the host. "
+                                "The final report is unchanged.")
         conn.execute("UPDATE messages SET event_id=?, guest_id=? WHERE id=?", (ev["id"], g["id"], msg_id))
 
     return _interpret_and_apply(conn, interpreter, mailer, ev["id"], g["id"], msg_id, body, now)
@@ -345,7 +375,7 @@ def _interpret_and_apply(conn, interpreter, mailer, event_id, guest_id, msg_id, 
             conn.execute("UPDATE messages SET status='LATE', parsed_json=?, outcome=? WHERE id=?",
                          (json.dumps(parsed), "Arrived after the RSVP window closed. Recorded only.", msg_id))
             return "late"
-        outcome = _apply(conn, ev, g, it, decision, party, now)
+        outcome = _apply(conn, ev, g, it, decision, party, now, ref=msg_id)
         conn.execute("UPDATE messages SET status='PROCESSED', parsed_json=?, outcome=? WHERE id=?",
                      (json.dumps(parsed), outcome, msg_id))
     flush_outbox(conn, mailer, now)
@@ -543,7 +573,7 @@ def reply_slots(conn, ev, slots=12):
                           if start + k * timedelta(minutes=ev["reminder_gap_minutes"]) < end]}
 
 
-def _apply(conn, ev, g, it, decision, party, now):
+def _apply(conn, ev, g, it, decision, party, now, ref=0):
     gid, notes = g["id"], []
     conn.execute("UPDATE guests SET first_reply_at=COALESCE(first_reply_at, ?), last_reply_at=? WHERE id=?",
                  (iso(now), iso(now), gid))
@@ -558,6 +588,9 @@ def _apply(conn, ev, g, it, decision, party, now):
         set_status(conn, g, "ATTENDING", now, f"party of {party}")
         conn.execute("UPDATE guests SET party_size=?, dietary_json=? WHERE id=?", (party, json.dumps(dietary), gid))
         notes.insert(0, f"Attending, party of {party}.")
+        if queue_guest_email(conn, ev, conn.execute("SELECT * FROM guests WHERE id=?", (gid,)).fetchone(),
+                             "CONFIRM", now, n=ref):
+            notes.append("Confirmation email sent.")
     elif decision == "DECLINED":
         set_status(conn, g, "DECLINED", now, "guest declined")
         conn.execute("UPDATE guests SET party_size=0 WHERE id=?", (gid,))
@@ -565,10 +598,16 @@ def _apply(conn, ev, g, it, decision, party, now):
     elif g["status"] in ("ATTENDING", "DECLINED"):
         notes.insert(0, f"Reply was unclear; keeping the earlier clear answer ({g['status']}).")
         audit(conn, ev["id"], gid, "unclear_followup", f"kept {g['status']}: {it.reason}", now)
+        # tell an attending guest what we have, so they can correct it (a decliner is never emailed again)
+        if g["status"] == "ATTENDING" and queue_guest_email(conn, ev, g, "CONFIRM", now, n=ref):
+            notes.append("Their current RSVP was sent back to them.")
     elif g["clarification_sent"] or g["do_not_contact"]:
         set_status(conn, g, "UNCLEAR", now, "still unclear after clarification" if g["clarification_sent"]
                    else "unclear and guest asked not to be contacted")
         notes.insert(0, "Still unclear, so counted as not attending.")
+        if g["clarification_sent"] and queue_guest_email(
+                conn, ev, conn.execute("SELECT * FROM guests WHERE id=?", (gid,)).fetchone(), "NOTED", now, n=ref):
+            notes.append("Guest told.")
     else:
         set_status(conn, g, "CLARIFICATION_PENDING", now, f"unclear reply: {it.reason}")
         conn.execute("UPDATE guests SET clarification_sent=1 WHERE id=?", (gid,))

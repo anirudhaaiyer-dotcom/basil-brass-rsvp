@@ -603,3 +603,28 @@ def test_smtp_mailer_reuses_one_connection(monkeypatch):
     for i in range(3):
         m.send("g@test", "[EV-01] Hi", "body", f"<{i}@test>")
     assert logins == ["u"] and m._s.sent == 3
+
+
+def test_every_reply_gets_an_answer_except_decline_and_opt_out():
+    """Professor's report: guests who replied heard nothing back."""
+    w = World([G(1), G(2), G(3), G(4), G(5)], window=30).start()
+    w.reply("G001", "Yes, coming with my wife. She is vegetarian.", minutes=1)
+    conf = w.sent("CONFIRM", to="g001@example.com")
+    assert len(conf) == 1 and conf[0]["subject"].startswith("[EV-01]")
+    assert "2 seats requested" in conf[0]["body"] and "Vegetarian" in conf[0]["body"]
+    w.reply("G001", "Actually it will be just me.", minutes=2)          # a changed answer is confirmed again
+    assert len(w.sent("CONFIRM", to="g001@example.com")) == 2
+    w.reply("G002", "Sorry, can't make it.", minutes=3)                   # brief: a decliner is never emailed again
+    w.reply("G003", "Please stop emailing me, not coming.", minutes=3)    # nor anyone who asks to be left alone
+    assert w.sent(to="g002@example.com")[-1]["kind"] != "CONFIRM"
+    assert [m["kind"] for m in w.sent(to="g003@example.com")] == ["INVITE"]
+    w.reply("G004", "maybe", minutes=4)
+    w.reply("G004", "not sure yet", minutes=5)                            # still unclear: counted out, and told
+    assert [m["kind"] for m in w.sent(to="g004@example.com")] == ["INVITE", "CLARIFY", "NOTED"]
+    w.tick(31)                                                            # window closes
+    out = w.reply("G005", "Yes I'll come!", minutes=40)                   # late: guest told, host gets the message
+    assert "forwarded to the host" in out
+    assert [m["kind"] for m in w.sent(to="g005@example.com")][-1] == "LATE"
+    fwd = w.sent("LATE_REPLY", to="host@example.com")
+    assert len(fwd) == 1 and "Yes I'll come!" in fwd[0]["body"] and fwd[0]["subject"].startswith("[EV-01]")
+    assert w.guest("G005")["status"] == "NO_REPLY"                        # final report unchanged

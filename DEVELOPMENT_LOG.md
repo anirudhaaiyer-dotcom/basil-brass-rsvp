@@ -99,3 +99,12 @@
 - **Gmail API with Google sign-in** (`app/gmail.py`): Settings › Connect Gmail; only `GMAIL_ACCOUNT` can connect; refresh token stored in `app_settings`. Reader limited to unread replies to open events (first version opened all unread mail, hit Gmail's per-minute quota and stored 50 unrelated emails; fixed and those rows deleted).
 - **Serverless hardening:** send time budget per round, stuck "sending" rows retried after 10 min, one SMTP connection per round, Postgres reconnect after Neon idles, schema setup under an advisory lock, test mode lets the same event ID be uploaded again.
 - **Verified live:** two real guests invited, reminded, one reply read, final headcount delivered. 157 tests pass; 120/120 datasets.
+
+## 2026-12-11: every reply gets an answer
+
+Professor's report: guests who replied sometimes heard nothing back. Causes and fixes:
+- A clear "yes" got no email. Now a **confirmation** ("Thank you, we have your RSVP") restates the party size and dietary needs and says seats are allocated at close. A vague follow-up from a guest who already said yes gets their current RSVP back, so they can correct it.
+- A reply still unclear after the one clarification was counted out silently. Now the guest is told ("noted as not attending", reply yes to change).
+- Replies after the window closed were never read (the Gmail reader only searched open events). It now also reads events closed in the last 3 days: the guest is told RSVPs have closed and the reply is forwarded to the host. The final report is not changed.
+- The Gmail reader remembered a message as handled before it was processed; a failure lost that reply until the server restarted. Now it retries after 10 minutes.
+- Unchanged by design (brief): a guest who declines or asks to be left alone is never emailed again.
